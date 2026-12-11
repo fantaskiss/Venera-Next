@@ -18,7 +18,8 @@ ANDROID = "{http://schemas.android.com/apk/res/android}"
 ABI_CODES = {"armeabi-v7a": 1, "arm64-v8a": 2, "x86_64": 3, "universal": 0}
 # Also enforced in Gradle so local builds use the same upgrade-safe sequence.
 TV_BUILD_OFFSET = 200000
-SIGNER_SHA256 = "3d990535d15d2ecb8f65f599db7725e1d83e10a5e801ddcdae262cc78983dc10"
+# Personal fork build key (upstream pins the release key here).
+SIGNER_SHA256 = "39e2e4526b2e270cab1a92a01e772478624405b570e359e9c43e2009f9362f1f"
 
 
 def build_metadata(flavor, pubspec, environ):
