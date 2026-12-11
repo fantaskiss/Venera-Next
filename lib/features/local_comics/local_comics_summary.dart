@@ -221,6 +221,11 @@ class _ImportComicsWidgetState extends State<_ImportComicsWidget> {
 
   bool copyToLocalFolder = true;
 
+  /// JM keeps one folder per resolution variant of the same book.
+  String jmVariant = 'auto';
+
+  static const List<String> jmVariants = ['auto', 'waifu2x', 'original'];
+
   @override
   void dispose() {
     _task?.cancel();
@@ -228,35 +233,45 @@ class _ImportComicsWidgetState extends State<_ImportComicsWidget> {
     super.dispose();
   }
 
+  /// Import method labels, in radio order. The JM entry stays last so its index
+  /// follows the platform-dependent HarmonyOS entry.
+  List<String> get importMethods => [
+    "Single Comic".tl,
+    "Multiple Comics".tl,
+    "An archive file".tl,
+    "Multiple archive files".tl,
+    "PDF comic files".tl,
+    "An image EPUB file".tl,
+    "EhViewer downloads".tl,
+    "Restore local downloads".tl,
+    if (App.isHarmonyOS) "Comic collection ZIP".tl,
+    "自定义导入类-JM".tl,
+  ];
+
+  List<String> get importInfos => [
+    "Select a directory which contains the comic files.".tl,
+    "Select a directory which contains the comic directories.".tl,
+    "Select an archive file (cbz, zip, 7z, cb7)".tl,
+    App.isHarmonyOS
+        ? "Select multiple archive files (cbz, zip, 7z, cb7).".tl
+        : "Select a directory which contains multiple archive files.".tl,
+    "Select PDF comic files. Pages are imported as local images.".tl,
+    "Select an image-based EPUB file. Text-based EPUB files are not supported."
+        .tl,
+    "Select an EhViewer database and a download folder.".tl,
+    "Scan the current local path and restore the local database.".tl,
+    if (App.isHarmonyOS)
+      "Select a ZIP containing comic folders, optionally inside one outer folder. The layout is detected automatically; ambiguous layouts ask for confirmation. Ordinary CBZ imports are unchanged."
+          .tl,
+    "选择包含多本书名文件夹的目录（JM 布局：书名/original 或 waifu2x/第N话/图片）。书名取文件夹名；同一本书原始档与超分档并存时，默认取 waifu2x 超分版。"
+        .tl,
+  ];
+
+  int get jmType => importMethods.length - 1;
+
   @override
   Widget build(BuildContext context) {
-    String info = [
-      "Select a directory which contains the comic files.".tl,
-      "Select a directory which contains the comic directories.".tl,
-      "Select an archive file (cbz, zip, 7z, cb7)".tl,
-      App.isHarmonyOS
-          ? "Select multiple archive files (cbz, zip, 7z, cb7).".tl
-          : "Select a directory which contains multiple archive files.".tl,
-      "Select PDF comic files. Pages are imported as local images.".tl,
-      "Select an image-based EPUB file. Text-based EPUB files are not supported."
-          .tl,
-      "Select an EhViewer database and a download folder.".tl,
-      "Scan the current local path and restore the local database.".tl,
-      if (App.isHarmonyOS)
-        "Select a ZIP containing comic folders, optionally inside one outer folder. The layout is detected automatically; ambiguous layouts ask for confirmation. Ordinary CBZ imports are unchanged."
-            .tl,
-    ][type];
-    List<String> importMethods = [
-      "Single Comic".tl,
-      "Multiple Comics".tl,
-      "An archive file".tl,
-      "Multiple archive files".tl,
-      "PDF comic files".tl,
-      "An image EPUB file".tl,
-      "EhViewer downloads".tl,
-      "Restore local downloads".tl,
-      if (App.isHarmonyOS) "Comic collection ZIP".tl,
-    ];
+    final info = importInfos[type];
 
     return ContentDialog(
       dismissible: !loading,
@@ -289,6 +304,21 @@ class _ImportComicsWidgetState extends State<_ImportComicsWidget> {
                       enabled: !(App.isHarmonyOS && index == 4),
                     );
                   }),
+                  if (type == jmType)
+                    ListTile(
+                      title: Text("JM 版本".tl),
+                      trailing: Select(
+                        current: jmVariant,
+                        values: jmVariants,
+                        labels: const {'auto': 'auto（优先 waifu2x 超分）'},
+                        minWidth: 112,
+                        onTap: (v) {
+                          setState(() {
+                            jmVariant = jmVariants[v];
+                          });
+                        },
+                      ),
+                    ).paddingHorizontal(8),
                   if (type != 6 && type != 7)
                     ListTile(
                       title: Text("Add to favorites".tl),
@@ -306,7 +336,7 @@ class _ImportComicsWidgetState extends State<_ImportComicsWidget> {
                   if (!App.isIOS &&
                       !App.isMacOS &&
                       !App.isHarmonyOS &&
-                      ![2, 3, 4, 5, 7, 8].contains(type))
+                      ![2, 3, 4, 5, 7].contains(type))
                     CheckboxListTile(
                       enabled: true,
                       title: Text("Copy to app local path".tl),
@@ -317,7 +347,7 @@ class _ImportComicsWidgetState extends State<_ImportComicsWidget> {
                         });
                       },
                     ).paddingHorizontal(8),
-                  if (App.isHarmonyOS && [0, 1, 6].contains(type))
+                  if (App.isHarmonyOS && [0, 1, 6, jmType].contains(type))
                     Text(
                       "On HarmonyOS, folders are copied into the app. Originals are not changed. You can also use Comic collection ZIP or Multiple archive files."
                           .tl,
@@ -378,8 +408,14 @@ class _ImportComicsWidgetState extends State<_ImportComicsWidget> {
     );
     final selectedType = type;
     try {
-      final result = await task.run(
-        (operation) async => switch (selectedType) {
+      final result = await task.run((operation) async {
+        if (selectedType == jmType) {
+          return await importer.jmDirectory(
+            operation,
+            preferredVariant: jmVariant == 'auto' ? 'waifu2x' : jmVariant,
+          );
+        }
+        return switch (selectedType) {
           0 => await importer.directory(true, operation),
           1 => await importer.directory(false, operation),
           2 => await importer.cbz(operation),
@@ -390,8 +426,8 @@ class _ImportComicsWidgetState extends State<_ImportComicsWidget> {
           7 => await importer.localDownloads(),
           8 when App.isHarmonyOS => await importer.collectionArchive(operation),
           int() => false,
-        },
-      );
+        };
+      });
       if (mounted && result && task.canPresent) context.pop();
     } on SelectionCancelled {
       // Closing discards unstarted work, while accepted work still drains.
@@ -401,7 +437,7 @@ class _ImportComicsWidgetState extends State<_ImportComicsWidget> {
         final message =
             error is PlatformException &&
                 App.isHarmonyOS &&
-                [0, 1, 6].contains(selectedType)
+                [0, 1, 6, jmType].contains(selectedType)
             ? (error.code == 'directory_selection_unavailable'
                   ? "Folder selection is unavailable on this device. Use Multiple archive files to import several comics at once."
                         .tl

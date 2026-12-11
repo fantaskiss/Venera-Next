@@ -221,7 +221,27 @@ class ImportComic {
     );
   }
 
-  Future<bool> directory(bool single, SelectionOperation operation) async {
+  Future<bool> directory(bool single, SelectionOperation operation) =>
+      _importDirectory(operation: operation, single: single);
+
+  /// JM layout: one level of book folders above the folder the user picks.
+  /// A book that ships both `original` and `waifu2x` defaults to the upscaled
+  /// copy, because that is the one worth reading.
+  Future<bool> jmDirectory(
+    SelectionOperation operation, {
+    String preferredVariant = 'waifu2x',
+  }) => _importDirectory(
+    operation: operation,
+    jm: true,
+    preferredVariant: preferredVariant,
+  );
+
+  Future<bool> _importDirectory({
+    required SelectionOperation operation,
+    bool single = false,
+    bool jm = false,
+    String preferredVariant = 'waifu2x',
+  }) async {
     LoadingDialogController? controller;
     final selection = await operation.pickDirectory(
       () => DirectoryPicker().pickDirectory(
@@ -248,22 +268,40 @@ class ImportComic {
           return operation.useDirectory(selection, (directory) {
             controller?.setProgress(null);
             controller?.setMessage('Scanning and importing comics'.tl);
+            void onScanProgress(int count) => controller?.setMessage(
+              'Scanned @a folders; preparing import'.tlParams({'a': count}),
+            );
+            void onScanComplete() =>
+                controller?.setMessage('Preparing comic files'.tl);
+            void onCopyProgress(ComicDirectoryCopyProgress progress) =>
+                _showCopyProgress(controller, progress);
+            void onRegistering() {
+              controller?.setProgress(null);
+              controller?.setMessage('Saving imported comics'.tl);
+            }
+
+            final copy = copyToLocal || App.isHarmonyOS;
+            if (jm) {
+              return importing.jmDirectory(
+                directory,
+                copy: copy,
+                folder: selectedFolder,
+                preferredVariant: preferredVariant,
+                onScanProgress: onScanProgress,
+                onScanComplete: onScanComplete,
+                onCopyProgress: onCopyProgress,
+                onRegistering: onRegistering,
+              );
+            }
             return importing.directory(
               directory,
               single: single,
-              copy: copyToLocal || App.isHarmonyOS,
+              copy: copy,
               folder: selectedFolder,
-              onScanProgress: (count) => controller?.setMessage(
-                'Scanned @a folders; preparing import'.tlParams({'a': count}),
-              ),
-              onScanComplete: () =>
-                  controller?.setMessage('Preparing comic files'.tl),
-              onCopyProgress: (progress) =>
-                  _showCopyProgress(controller, progress),
-              onRegistering: () {
-                controller?.setProgress(null);
-                controller?.setMessage('Saving imported comics'.tl);
-              },
+              onScanProgress: onScanProgress,
+              onScanComplete: onScanComplete,
+              onCopyProgress: onCopyProgress,
+              onRegistering: onRegistering,
             );
           });
         }),

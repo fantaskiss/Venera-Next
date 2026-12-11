@@ -165,6 +165,28 @@ class ComicImportResult {
   final List<PendingComicCopy> pendingCopies;
 }
 
+/// Wrapper levels tolerated between a book folder and its chapter folders
+/// (JM stores `book/original/chapter/images`).
+const int _jmMaxWrapperDepth = 4;
+
+/// Ceiling on the folders visited by one JM import, so a mistakenly selected
+/// drive root cannot turn into an unbounded scan.
+const int _jmScanBudget = 20000;
+
+class _JmScanBudget {
+  _JmScanBudget(this.limit);
+
+  final int limit;
+  int visited = 0;
+
+  void spend() {
+    visited++;
+    if (visited > limit) {
+      throw StateError('Selected folder contains too many folders to scan');
+    }
+  }
+}
+
 /// Resolves dependencies only after data/storage admission, then keeps the same
 /// local manager throughout scanning, copying, registration and compensation.
 class ComicImportService {
@@ -448,6 +470,98 @@ class ComicImportOperation {
             );
           }
         }
+      }
+    } catch (error, stack) {
+      issues.add(
+        ComicImportIssue(ComicImportIssueKind.scanFailed, error, stack),
+      );
+    } finally {
+      onScanComplete?.call();
+    }
+    final result = await _registerComics(
+      imported,
+      copy,
+      issues,
+      onCopyProgress: onCopyProgress,
+      onRegistering: onRegistering,
+    );
+    if (result.importedCount > 0) return result;
+    return ComicImportResult(
+      succeeded: false,
+      issues: [
+        ...result.issues,
+        if (imported.values.every((comics) => comics.isEmpty))
+          const ComicImportIssue(ComicImportIssueKind.noValidComics),
+      ],
+      pendingCopies: result.pendingCopies,
+    );
+  }
+
+  /// Import a JM-style library: every direct child of [directory] is one comic
+  /// titled after that child, while its pages may sit several levels deeper
+  /// (JM stores `book/original/chapter/images`).
+  ///
+  /// Only this entry point resolves wrapper levels. The regular [directory]
+  /// import keeps its one-level rule so existing layouts behave as before.
+  Future<ComicImportResult> jmDirectory(
+    Directory directory, {
+    required bool copy,
+    String? folder,
+    String preferredVariant = 'waifu2x',
+    void Function(int scanned)? onScanProgress,
+    void Function()? onScanComplete,
+    void Function(ComicDirectoryCopyProgress)? onCopyProgress,
+    void Function()? onRegistering,
+  }) async {
+    _checkActive();
+    final imported = <String?, List<LocalComic>>{folder: []};
+    final issues = <ComicImportIssue>[];
+    try {
+      final budget = _JmScanBudget(_jmScanBudget);
+      var scanned = 0;
+      await for (final entry in directory.list(followLinks: false)) {
+        if (entry is Link) {
+          issues.add(
+            ComicImportIssue.directory(
+              path.basename(entry.path),
+              'Symbolic links are not imported',
+            ),
+          );
+          continue;
+        }
+        if (entry is! Directory) continue;
+        try {
+          final pages = await _resolveJmPagesRoot(
+            entry,
+            preferredVariant: preferredVariant,
+            budget: budget,
+          );
+          if (pages == null) {
+            issues.add(
+              ComicImportIssue.directory(entry.name, 'No comic pages found'),
+            );
+            continue;
+          }
+          String? rejected;
+          final comic = await _checkSingleComic(
+            pages,
+            title: entry.name,
+            onRejected: (reason) => rejected = reason,
+          );
+          if (comic != null) {
+            imported[folder]!.add(comic);
+          } else {
+            issues.add(
+              ComicImportIssue.directory(
+                entry.name,
+                rejected ?? 'Invalid Comic',
+              ),
+            );
+          }
+        } catch (error, stack) {
+          issues.add(ComicImportIssue.directory(entry.name, error, stack));
+        }
+        onScanProgress?.call(++scanned);
       }
     } catch (error, stack) {
       issues.add(
@@ -1108,6 +1222,53 @@ class ComicImportOperation {
       downloadedChapters: chapters,
       createdAt: createTime ?? DateTime.now(),
     );
+  }
+
+  /// Walk below a book folder until a directory matches the regular comic
+  /// layout (pages at its root, or chapter folders holding pages). Wrapper
+  /// levels such as `original` / `waifu2x` are storage variants, not comics,
+  /// so the book title keeps coming from the caller.
+  Future<Directory?> _resolveJmPagesRoot(
+    Directory directory, {
+    required String preferredVariant,
+    required _JmScanBudget budget,
+    int depth = 0,
+  }) async {
+    budget.spend();
+    final layout = await ComicFileSystemLayout.inspectAsync(directory);
+    if (layout.hasImages) {
+      return layout.nestedDirectories.isEmpty ? directory : null;
+    }
+    if (depth >= _jmMaxWrapperDepth) return null;
+    final children = (await directory.list(followLinks: false).toList())
+        .whereType<Directory>()
+        .where((child) => !isIgnoredComicStorageEntry(child.name))
+        .toList()
+      ..sort((a, b) => _compareJmVariant(a.name, b.name, preferredVariant));
+    for (final child in children) {
+      final resolved = await _resolveJmPagesRoot(
+        child,
+        preferredVariant: preferredVariant,
+        budget: budget,
+        depth: depth + 1,
+      );
+      if (resolved != null) return resolved;
+    }
+    return null;
+  }
+
+  static int _compareJmVariant(
+    String a,
+    String b,
+    String preferredVariant,
+  ) {
+    final target = preferredVariant.toLowerCase();
+    if (target.isNotEmpty) {
+      final aPreferred = a.toLowerCase() == target;
+      final bPreferred = b.toLowerCase() == target;
+      if (aPreferred != bPreferred) return aPreferred ? -1 : 1;
+    }
+    return compareComicFileNames(a, b);
   }
 
   Future<void> _registerComic(LocalComic comic, {String? folder}) async {

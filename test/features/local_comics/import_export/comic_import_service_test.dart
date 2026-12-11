@@ -950,6 +950,85 @@ void main() {
   );
 
   test(
+    'JM import resolves the variant layer and keeps the book folder title',
+    () async {
+      final source = Directory(path.join(root.path, 'commies'))..createSync();
+      for (final chapter in ['第2話', '第1話']) {
+        comicIn(path.join(source.path, 'Book A', 'original', chapter), 'x');
+        comicIn(path.join(source.path, 'Book A', 'waifu2x', chapter), 'x');
+      }
+      comicIn(path.join(source.path, 'Book B', '第1话'), 'x');
+      final result = await service.runImport(
+        (operation) => operation.jmDirectory(source, copy: false),
+      );
+      expect(
+        result.issues,
+        isEmpty,
+        reason: result.issues
+            .map((issue) => '${issue.sourceName}: ${issue.error}')
+            .join('\n'),
+      );
+      expect(result.importedCount, 2);
+      final a = manager.findByName('Book A')!;
+      expect(a.chapters!.ids, ['第1話', '第2話']);
+      expect(a.directory, endsWith(path.join('Book A', 'waifu2x')));
+      final b = manager.findByName('Book B')!;
+      expect(b.directory, path.join(source.path, 'Book B'));
+      expect(await manager.getImages(a.id, ComicType.local, 1), hasLength(1));
+    },
+  );
+
+  test(
+    'JM import takes the upscaled copy by default and honours an override',
+    () async {
+      final source = Directory(path.join(root.path, 'commies'))..createSync();
+      for (final variant in ['original', 'waifu2x']) {
+        comicIn(path.join(source.path, 'Book', variant, '第1話'), 'x');
+      }
+      Directory(path.join(source.path, 'Empty', 'original')).createSync(
+        recursive: true,
+      );
+      final result = await service.runImport(
+        (operation) =>
+            operation.jmDirectory(source, copy: false, preferredVariant: 'original'),
+      );
+      expect(result.importedCount, 1);
+      expect(manager.findByName('Book')!.directory, endsWith('original'));
+      final issue = result.issues.single;
+      expect(issue.kind, ComicImportIssueKind.directorySkipped);
+      expect(issue.sourceName, 'Empty');
+    },
+  );
+
+  test('JM import copies only the selected variant into the library', () async {
+    final source = Directory(path.join(root.path, 'commies'))..createSync();
+    for (final variant in ['original', 'waifu2x']) {
+      comicIn(path.join(source.path, 'Book', variant, '第1話'), 'x');
+    }
+    final result = await service.runImport(
+      (operation) => operation.jmDirectory(source, copy: true),
+    );
+    expect(result.importedCount, 1);
+    final saved = manager.findByName('Book')!;
+    final copied = Directory(saved.baseDir);
+    expect(path.isWithin(manager.path, copied.path), isTrue);
+    expect(
+      File(path.join(copied.path, '第1話', '1.jpg')).existsSync(),
+      isTrue,
+    );
+    expect(
+      Directory(path.join(saved.directory, 'original')).existsSync(),
+      isFalse,
+    );
+    expect(
+      File(
+        path.join(source.path, 'Book', 'original', '第1話', '1.jpg'),
+      ).existsSync(),
+      isTrue,
+    );
+  });
+
+  test(
     'resolves the library after admission and keeps it throughout the operation',
     () async {
       final source = comicIn(path.join(root.path, 'Book'), 'Book');
