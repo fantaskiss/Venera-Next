@@ -985,12 +985,15 @@ void main() {
       for (final variant in ['original', 'waifu2x']) {
         comicIn(path.join(source.path, 'Book', variant, '第1話'), 'x');
       }
-      Directory(path.join(source.path, 'Empty', 'original')).createSync(
-        recursive: true,
-      );
+      Directory(
+        path.join(source.path, 'Empty', 'original'),
+      ).createSync(recursive: true);
       final result = await service.runImport(
-        (operation) =>
-            operation.jmDirectory(source, copy: false, preferredVariant: 'original'),
+        (operation) => operation.jmDirectory(
+          source,
+          copy: false,
+          preferredVariant: 'original',
+        ),
       );
       expect(result.importedCount, 1);
       expect(manager.findByName('Book')!.directory, endsWith('original'));
@@ -1012,10 +1015,7 @@ void main() {
     final saved = manager.findByName('Book')!;
     final copied = Directory(saved.baseDir);
     expect(path.isWithin(manager.path, copied.path), isTrue);
-    expect(
-      File(path.join(copied.path, '第1話', '1.jpg')).existsSync(),
-      isTrue,
-    );
+    expect(File(path.join(copied.path, '第1話', '1.jpg')).existsSync(), isTrue);
     expect(
       Directory(path.join(saved.directory, 'original')).existsSync(),
       isFalse,

@@ -245,7 +245,7 @@ class _ImportComicsWidgetState extends State<_ImportComicsWidget> {
     "EhViewer downloads".tl,
     "Restore local downloads".tl,
     if (App.isHarmonyOS) "Comic collection ZIP".tl,
-    "自定义导入类-JM".tl,
+    "Custom import (JM)".tl,
   ];
 
   List<String> get importInfos => [
@@ -263,7 +263,7 @@ class _ImportComicsWidgetState extends State<_ImportComicsWidget> {
     if (App.isHarmonyOS)
       "Select a ZIP containing comic folders, optionally inside one outer folder. The layout is detected automatically; ambiguous layouts ask for confirmation. Ordinary CBZ imports are unchanged."
           .tl,
-    "选择包含多本书名文件夹的目录（JM 布局：书名/original 或 waifu2x/第N话/图片）。书名取文件夹名；同一本书原始档与超分档并存时，默认取 waifu2x 超分版。"
+    "Select a directory containing several book folders (JM layout: book/original or waifu2x/chapter/images). The folder name becomes the title; when a book has both the original and the upscaled copy, the waifu2x copy is imported."
         .tl,
   ];
 
@@ -306,11 +306,11 @@ class _ImportComicsWidgetState extends State<_ImportComicsWidget> {
                   }),
                   if (type == jmType)
                     ListTile(
-                      title: Text("JM 版本".tl),
+                      title: Text("JM variant".tl),
                       trailing: Select(
                         current: jmVariant,
                         values: jmVariants,
-                        labels: const {'auto': 'auto（优先 waifu2x 超分）'},
+                        labels: const {'auto': 'auto (waifu2x first)'},
                         minWidth: 112,
                         onTap: (v) {
                           setState(() {

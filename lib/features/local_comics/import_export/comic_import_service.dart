@@ -1240,11 +1240,12 @@ class ComicImportOperation {
       return layout.nestedDirectories.isEmpty ? directory : null;
     }
     if (depth >= _jmMaxWrapperDepth) return null;
-    final children = (await directory.list(followLinks: false).toList())
-        .whereType<Directory>()
-        .where((child) => !isIgnoredComicStorageEntry(child.name))
-        .toList()
-      ..sort((a, b) => _compareJmVariant(a.name, b.name, preferredVariant));
+    final children =
+        (await directory.list(followLinks: false).toList())
+            .whereType<Directory>()
+            .where((child) => !isIgnoredComicStorageEntry(child.name))
+            .toList()
+          ..sort((a, b) => _compareJmVariant(a.name, b.name, preferredVariant));
     for (final child in children) {
       final resolved = await _resolveJmPagesRoot(
         child,
@@ -1257,11 +1258,7 @@ class ComicImportOperation {
     return null;
   }
 
-  static int _compareJmVariant(
-    String a,
-    String b,
-    String preferredVariant,
-  ) {
+  static int _compareJmVariant(String a, String b, String preferredVariant) {
     final target = preferredVariant.toLowerCase();
     if (target.isNotEmpty) {
       final aPreferred = a.toLowerCase() == target;
